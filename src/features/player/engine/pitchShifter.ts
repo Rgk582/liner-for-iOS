@@ -5,6 +5,7 @@ import {
   eqPreampDb,
   isEqActive,
 } from "./equalizer";
+import { isNativeIOS } from "@/shared/platform/native";
 
 const GRAIN_PERIOD = 0.038;
 const NUM_TAPS = 4;
@@ -533,6 +534,9 @@ export class PitchShifterController {
 
   public attach(audio: HTMLAudioElement): void {
     if (typeof window === "undefined") return;
+    // Native iOS plays through AVQueuePlayer, not a real media element, so the WebAudio DSP
+    // graph (pitch/EQ/sink) can't attach. Skip it (accepted loss on iOS).
+    if (isNativeIOS()) return;
     const win = window as LinerAudioWindow;
 
     try {

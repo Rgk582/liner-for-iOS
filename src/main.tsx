@@ -3,8 +3,11 @@ import ReactDOM from "react-dom/client";
 import { initGlobalErrorHandlers } from "@/shared/utils/globalErrorHandlers";
 import { hydrateScreenCache } from "@/shared/cache/screenCache";
 import { applyStoredTheme } from "@/shared/utils/storedTheme";
+import { installNativeAudio } from "@/app/capacitorInit";
 
 initGlobalErrorHandlers();
+// Must run before the player engine module loads so window.__liner_audio is in place.
+installNativeAudio();
 
 const isOverlay = window.location.hash.startsWith("#/overlay");
 

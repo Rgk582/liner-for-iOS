@@ -10,6 +10,11 @@ interface ClockAnchor {
 }
 
 export function audioElement(): HTMLAudioElement | null {
+  // On native iOS the engine's element is the injected NativeAudioElement (not in the DOM),
+  // so prefer window.__liner_audio; fall back to the DOM <audio> on web/Electron.
+  const injected = (window as Window & { __liner_audio?: HTMLAudioElement })
+    .__liner_audio;
+  if (injected) return injected;
   return document.getElementById("liner-audio") as HTMLAudioElement | null;
 }
 
