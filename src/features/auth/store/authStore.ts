@@ -225,7 +225,12 @@ export function getAuthErrorCode(error: unknown): string {
 }
 
 export function authErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) return "Unable to reach the server.";
+  if (!(error instanceof ApiError)) {
+    // TEMP iOS DIAGNOSTIC: reveal non-ApiError shape (remove before release).
+    const name = error instanceof Error ? error.name : typeof error;
+    const msg = error instanceof Error ? error.message : String(error);
+    return `Unable to reach the server. [${name}: ${msg}]`;
+  }
   if (error.code === "INVALID_CREDENTIALS")
     return "Email or password is incorrect.";
   if (error.code === "EMAIL_ALREADY_USED")
@@ -234,6 +239,6 @@ export function authErrorMessage(error: unknown): string {
     return "This username is already taken. Please choose another.";
   if (error.code === "INVALID_USERNAME")
     return "Username must be 3-30 lowercase characters (a-z, 0-9, _).";
-  // unknown api errors stay generic, never surface raw bodies
-  return "Something went wrong. Please try again.";
+  // TEMP iOS DIAGNOSTIC: surface status+code for the generic path (remove before release).
+  return `Something went wrong. [HTTP ${error.status}${error.code ? " " + error.code : ""}]`;
 }
