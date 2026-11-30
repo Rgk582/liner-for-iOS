@@ -139,9 +139,12 @@ export function signCoverUrl(payload: string): string {
 }
 
 // signs api request with canonical string and hmac-sha256 using server-adjusted timestamp
-export function signRequest(input: SignRequestInput): SignedRequestHeaders {
+export function signRequest(
+  input: SignRequestInput,
+  nonceOverride?: string,
+): SignedRequestHeaders {
   const timestamp = input.timestamp ?? getAdjustedTimestamp();
-  const nonce = crypto.randomBytes(8).toString("hex");
+  const nonce = nonceOverride ?? crypto.randomBytes(8).toString("hex");
 
   if (devSigningSecret) {
     return {
