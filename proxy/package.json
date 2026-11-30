@@ -1,0 +1,12 @@
+{
+  "name": "liner-ios-resolver-proxy",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Stateless stream-resolver proxy for the Liner iOS app (stub).",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "comment": "When implementing resolveTrack(), add: youtubei.js, bgutils-js, googlevideo (match the desktop app's versions).",
+  "dependencies": {}
+}

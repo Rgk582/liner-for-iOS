@@ -28,6 +28,7 @@ import {
 import { findYoutubeStandIn } from "./youtubeStandIn";
 import { findExactSongVersion } from "./exactSongVersion";
 import { appAllowsAccountPlayback } from "./accountPlayback";
+import { proxyResolverEnabled, resolveViaProxy } from "./proxyResolver";
 
 export interface ResolveStreamOptions {
   progressive?: boolean;
@@ -160,6 +161,18 @@ export async function resolvePlaybackStream(
   signal?: AbortSignal,
   options: ResolveStreamOptions = {},
 ): Promise<PlaybackStream> {
+  // Native iOS with a configured resolver proxy: ask it for a ready-to-play AAC URL first
+  // (in-webview YouTube resolution is Electron-bridged). Local tracks never go to the proxy.
+  if (proxyResolverEnabled() && !isLocalTrackId(track.id)) {
+    try {
+      const proxied = await resolveViaProxy(track, signal);
+      rememberStreamOrigin(track.id, proxied);
+      return proxied;
+    } catch (err) {
+      if (isAbortError(err, signal)) throw err;
+      log("yellow", "playback", `proxy resolver failed, falling back: ${String(err)}`);
+    }
+  }
   const stream = await resolveStream(track, signal, options);
   rememberStreamOrigin(track.id, stream);
   return stream;
