@@ -1,3 +1,6 @@
+import { isNativeIOS } from "@/shared/platform/native";
+import { signRequest as wasmSignRequest } from "@/shared/signing/wasmSigner";
+
 // signs outgoing api requests with canonical headers: x-liner-signature, timestamp, nonce
 export interface SignedHeaders {
   "x-liner-signature"?: string;
@@ -48,7 +51,29 @@ export async function signApiRequest(
   body?: string | null,
   customTimestamp?: number,
 ): Promise<SignedHeaders> {
+  const cleanPath = path.split("?")[0].trim();
+  const timestamp = customTimestamp ?? getAdjustedTimestamp();
+  const normalizedMethod = method.toUpperCase().trim();
+
   if (!isElectron()) {
+    // Native iOS: sign in-webview with the ported wasm signer (same normalization +
+    // explicit server-adjusted timestamp as the IPC path; no second clock — F7/R2-09).
+    if (isNativeIOS()) {
+      try {
+        const res = wasmSignRequest(
+          { method: normalizedMethod, path: cleanPath, body: body ?? undefined, timestamp },
+        );
+        return {
+          "x-liner-signature": res.signature,
+          "x-liner-timestamp": String(res.timestamp),
+          "x-liner-nonce": res.nonce,
+        };
+      } catch (err) {
+        console.error("[Signer] wasm signRequest failed:", err);
+        return {};
+      }
+    }
+    // Ordinary web build: unchanged (no native layer → unsigned, as before).
     if (import.meta.env.DEV) {
       console.warn(
         "[Signer] Not running in Electron environment (window.linerElectron is undefined). Outgoing requests will NOT have HMAC headers.",
@@ -56,9 +81,6 @@ export async function signApiRequest(
     }
     return {};
   }
-
-  const cleanPath = path.split("?")[0].trim();
-  const timestamp = customTimestamp ?? getAdjustedTimestamp();
 
   try {
     const res = await window.linerElectron!.signRequest({

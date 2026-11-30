@@ -1,4 +1,6 @@
 import { YOUTUBE_THUMBNAIL_HOST } from "@/shared/youtube/playlist/youtubeUrl";
+import { isNativeIOS } from "@/shared/platform/native";
+import { signCoverUrl as wasmSignCoverUrl } from "@/shared/signing/wasmSigner";
 
 // client-side cover proxy url minting and signing
 // derives covers.tryliner.fun fallback url directly from track raw cover url
@@ -51,8 +53,19 @@ function sizeAgnosticUrl(rawUrl: string, host: string): string {
 }
 
 export async function signCoverUrl(payload: string): Promise<string> {
-  // Web build / a dev browser tab has no native layer; leave the token unsigned.
-  if (!isElectron()) return payload;
+  if (!isElectron()) {
+    // Native iOS: sign in-webview with the ported wasm signer.
+    if (isNativeIOS()) {
+      try {
+        const signature = wasmSignCoverUrl(payload);
+        return signature ? `${payload}.${signature}` : payload;
+      } catch {
+        return payload;
+      }
+    }
+    // Ordinary web build / dev browser tab: no native layer; leave the token unsigned.
+    return payload;
+  }
   try {
     const signature = await window.linerElectron!.signCoverUrl(payload);
     return signature ? `${payload}.${signature}` : payload;

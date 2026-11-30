@@ -7,7 +7,8 @@ import {
 import { getApiBaseUrl } from "../baseUrl";
 import { signApiRequest, syncServerTime } from "../requestSigner";
 import { ApiError } from "../apiError";
-import { refreshEdgeKey } from "../edgeKey";
+import { heldEdgeKey, refreshEdgeKey } from "../edgeKey";
+import { isApprovedEdgeOrigin, isNativeIOS } from "@/shared/platform/native";
 import { runHumanCheck } from "../humanCheck";
 import { DEFAULT_TIMEOUT_MS, fetchWithTimeout } from "./fetchWithTimeout";
 import {
@@ -99,6 +100,14 @@ async function retryToken(usedToken: string | null): Promise<string | null> {
   return next;
 }
 
+// On native iOS the Electron main process isn't there to inject x-liner-edge, so attach the
+// renderer-held edge key ourselves — only to approved tryliner.fun origins (F2/R2-05).
+function nativeEdgeHeaders(baseUrl: string): Record<string, string> {
+  if (!isNativeIOS() || !isApprovedEdgeOrigin(baseUrl)) return {};
+  const key = heldEdgeKey();
+  return key ? { "x-liner-edge": key } : {};
+}
+
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 export function requestBody(
@@ -128,6 +137,7 @@ async function send(
         headers: {
           ...(body != null ? { "Content-Type": "application/json" } : {}),
           ...extra,
+          ...nativeEdgeHeaders(getApiBaseUrl()),
           ...signed,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
