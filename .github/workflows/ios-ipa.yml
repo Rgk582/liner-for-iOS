@@ -1,0 +1,114 @@
+name: iOS IPA (unsigned, sideload)
+
+# Manual-dispatch only (never a push/tag trigger) so it can't run unapproved and never
+# collides with the repo's version-tag release.yml publisher (R3-09). Build + optional
+# publish happen in one dispatched run; a Release is created only when `publish=true`,
+# which is the operator's explicit approval (R6-01). The artifact is an unsigned build
+# of a source-available app; any residual exposure is the repo owner's accepted call.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create a GitHub Release with the IPA attached"
+        type: boolean
+        default: false
+      resolver_url:
+        description: "VITE_STREAM_RESOLVER_URL to embed at build time (empty = YouTube-unavailable fallback build)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write # used only by the gated publish step in this same run
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      VITE_STREAM_RESOLVER_URL: ${{ inputs.resolver_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+
+      - name: Install JS deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web + sync iOS
+        run: |
+          pnpm build
+          npx cap sync ios
+
+      - name: CocoaPods
+        working-directory: ios/App
+        run: pod install
+
+      - name: Archive (unsigned)
+        run: |
+          set -euxo pipefail
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            archive
+
+      - name: Package unsigned IPA
+        run: |
+          set -euxo pipefail
+          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          test -d "$APP"
+          rm -rf "$RUNNER_TEMP/Payload" && mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry App.ipa Payload)
+          cp "$RUNNER_TEMP/App.ipa" ./App.ipa
+
+      - name: Verify IPA contents
+        run: |
+          set -euxo pipefail
+          unzip -l App.ipa | grep -E 'Payload/App\.app/Info\.plist'
+          unzip -l App.ipa | grep -E 'Payload/App\.app/public/index\.html'
+          unzip -o App.ipa -d _ipacheck >/dev/null
+          file _ipacheck/Payload/App.app/App | tee /dev/stderr | grep -qi 'arm64'
+          SHA=$(shasum -a 256 App.ipa | awk '{print $1}')
+          echo "IPA_SHA256=$SHA" >> "$GITHUB_ENV"
+          echo "### Unsigned IPA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- sha256: \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- resolver build: ${{ inputs.resolver_url != '' && 'resolver-enabled' || 'YouTube-unavailable fallback' }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build artifact (short retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liner-unsigned-ipa
+          path: App.ipa
+          retention-days: 1
+
+      - name: Publish Release (only when approved via publish=true)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          TAG="ios-$(date +%Y%m%d-%H%M%S)"
+          NOTES="Unsigned sideloadable IPA (Feather/AltStore)."
+          NOTES="$NOTES\nBuild: ${{ inputs.resolver_url != '' && 'resolver-enabled' || 'YouTube-unavailable fallback (no VITE_STREAM_RESOLVER_URL)' }}"
+          NOTES="$NOTES\nRun: ${{ github.run_id }}  |  IPA sha256: $IPA_SHA256"
+          printf "%b" "$NOTES" > notes.md
+          gh release create "$TAG" App.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Liner iOS (unsigned) $TAG" \
+            --notes-file notes.md
