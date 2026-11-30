@@ -1,14 +1,21 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 // Liner iOS (Capacitor shell around the existing Vite renderer).
-// NOTE: CapacitorHttp is intentionally NOT globally enabled (F9/R2-06): a global fetch
-// patch buffers responses and breaks the app's SSE / streaming / abort call sites
-// (lyrics, tvSabr, streamProbe). Native (CORS-free) HTTP is applied per-call-site via an
-// explicit wrapper over CapacitorHttp.request() for API + innertube JSON only.
+// CapacitorHttp is enabled so fetch/XHR are serviced by native URLSession — bypassing the
+// WKWebView CORS wall that otherwise makes cross-origin API calls (capacitor://localhost ->
+// api.tryliner.fun) fail as "could not reach the server". KNOWN TRADEOFF (F9/R2-06): the global
+// patch buffers responses and can break SSE/streaming/abort sites (lyrics, tvSabr, streamProbe);
+// those don't function on iOS yet (no resolver), so this is acceptable as the transport unblock.
+// Refine to a per-host wrapper before live lyrics/streaming matter.
 const config: CapacitorConfig = {
   appId: "com.rgk582.liner.ios",
   appName: "Liner",
   webDir: "dist",
+  plugins: {
+    CapacitorHttp: {
+      enabled: true,
+    },
+  },
   ios: {
     // The app background while the webview loads; matches the renderer's dark base.
     backgroundColor: "#0b0b0f",
